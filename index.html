@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#111111">
+  <title>Compteur de voitures</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #111111;
+      --ink: #141414;
+      --yellow: #ffe14a;
+      --yellow-press: #f0cc00;
+      --bar: #1c1c1c;
+      --line: #3a3a3a;
+      --text: #f5f5f5;
+      --muted: #c8c8c8;
+      --danger: #ffb4b4;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-user-select: none;
+      user-select: none;
+      -webkit-touch-callout: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html,
+    body {
+      margin: 0;
+      height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      touch-action: manipulation;
+      overscroll-behavior: none;
+    }
+
+    body {
+      min-height: 100dvh;
+      height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      padding:
+        env(safe-area-inset-top)
+        env(safe-area-inset-right)
+        env(safe-area-inset-bottom)
+        env(safe-area-inset-left);
+    }
+
+    h1 {
+      margin: 0;
+      padding: 0.7rem 1rem 0.45rem;
+      font-size: 1.05rem;
+      font-weight: 700;
+      letter-spacing: 0.01em;
+      text-align: center;
+      line-height: 1.2;
+    }
+
+    #plus {
+      flex: 1 1 auto;
+      margin: 0.35rem 0.75rem 0.65rem;
+      border: 0;
+      border-radius: 1.35rem;
+      background: var(--yellow);
+      color: var(--ink);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 0.35rem;
+      cursor: pointer;
+      touch-action: manipulation;
+      min-height: 0;
+    }
+
+    #plus:active {
+      background: var(--yellow-press);
+    }
+
+    #plus:focus {
+      outline: none;
+    }
+
+    #plus:focus-visible {
+      outline: 3px solid #ffffff;
+      outline-offset: 3px;
+    }
+
+    #count {
+      font-weight: 800;
+      line-height: 0.85;
+      letter-spacing: -0.045em;
+      font-variant-numeric: tabular-nums;
+      font-size: min(58vw, 42vh);
+    }
+
+    #count.d3 { font-size: min(40vw, 34vh); }
+    #count.d4 { font-size: min(28vw, 26vh); }
+    #count.d5 { font-size: min(20vw, 20vh); }
+
+    .plus-label {
+      font-size: 1.65rem;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      line-height: 1;
+    }
+
+    .bar {
+      display: grid;
+      grid-template-columns: 4.75rem 1fr 1fr;
+      gap: 0.5rem;
+      padding: 0 0.75rem 0.8rem;
+    }
+
+    .bar button {
+      min-height: 3.35rem;
+      border-radius: 0.85rem;
+      border: 2px solid var(--line);
+      background: var(--bar);
+      color: var(--text);
+      font: inherit;
+      font-size: 1rem;
+      font-weight: 700;
+      line-height: 1.15;
+      padding: 0.45rem 0.4rem;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+
+    .bar button:active:not(:disabled) {
+      background: #2a2a2a;
+    }
+
+    .bar button:focus {
+      outline: none;
+    }
+
+    .bar button:focus-visible {
+      outline: 3px solid var(--yellow);
+      outline-offset: 2px;
+    }
+
+    #minus {
+      font-size: 1.35rem;
+      font-variant-numeric: tabular-nums;
+    }
+
+    #minus:disabled {
+      opacity: 0.38;
+      cursor: default;
+    }
+
+    #reset {
+      color: var(--danger);
+    }
+
+    #export {
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <h1>Compteur de voitures</h1>
+  <button id="plus" type="button" aria-label="Ajouter une voiture, total 0">
+    <span id="count">0</span>
+    <span class="plus-label">+1</span>
+  </button>
+  <div class="bar">
+    <button id="minus" type="button" aria-label="Retirer une voiture">−1</button>
+    <button id="reset" type="button">Remise à zéro</button>
+    <button id="export" type="button">Export CSV</button>
+  </div>
+  <script>
+    (function () {
+      var STORAGE_KEY = "compteur-voitures-v1";
+      var plus = document.getElementById("plus");
+      var countEl = document.getElementById("count");
+      var minus = document.getElementById("minus");
+      var resetBtn = document.getElementById("reset");
+      var exportBtn = document.getElementById("export");
+      var events = load();
+      var lastPointerAt = 0;
+
+      function load() {
+        try {
+          var raw = localStorage.getItem(STORAGE_KEY);
+          if (!raw) return [];
+          var data = JSON.parse(raw);
+          if (!Array.isArray(data)) return [];
+          return data.filter(function (item) {
+            return typeof item === "string" && item.length > 0;
+          });
+        } catch (err) {
+          return [];
+        }
+      }
+
+      function save() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(events));
+        } catch (err) {
+          /* Le comptage continue même si le stockage est plein ou bloqué. */
+        }
+      }
+
+      function pad(value, length) {
+        var text = String(Math.trunc(Math.abs(value)));
+        while (text.length < length) text = "0" + text;
+        return text;
+      }
+
+      function localISO(date) {
+        var offset = -date.getTimezoneOffset();
+        var sign = offset >= 0 ? "+" : "-";
+        return (
+          date.getFullYear() +
+          "-" + pad(date.getMonth() + 1, 2) +
+          "-" + pad(date.getDate(), 2) +
+          "T" + pad(date.getHours(), 2) +
+          ":" + pad(date.getMinutes(), 2) +
+          ":" + pad(date.getSeconds(), 2) +
+          sign + pad(Math.trunc(Math.abs(offset) / 60), 2) +
+          ":" + pad(Math.abs(offset) % 60, 2)
+        );
+      }
+
+      function buzz() {
+        try {
+          if (typeof navigator.vibrate === "function") navigator.vibrate(20);
+        } catch (err) {
+          /* Vibration indisponible. */
+        }
+      }
+
+      function render() {
+        var total = events.length;
+        var digits = String(total).length;
+        countEl.textContent = String(total);
+        countEl.className = digits >= 5 ? "d5" : digits === 4 ? "d4" : digits === 3 ? "d3" : "";
+        minus.disabled = total === 0;
+        plus.setAttribute("aria-label", "Ajouter une voiture, total " + total);
+      }
+
+      function addOne() {
+        events.push(localISO(new Date()));
+        save();
+        render();
+        buzz();
+      }
+
+      function removeOne() {
+        if (events.length === 0) return;
+        events.pop();
+        save();
+        render();
+        buzz();
+      }
+
+      plus.addEventListener("pointerdown", function (event) {
+        if (event.isPrimary === false || event.button !== 0) return;
+        event.preventDefault();
+        lastPointerAt = Date.now();
+        addOne();
+      });
+
+      plus.addEventListener("click", function (event) {
+        if (event.detail !== 0) return;
+        if (Date.now() - lastPointerAt < 700) return;
+        addOne();
+      });
+
+      plus.addEventListener("contextmenu", function (event) {
+        event.preventDefault();
+      });
+
+      minus.addEventListener("click", removeOne);
+
+      resetBtn.addEventListener("click", function () {
+        if (!window.confirm("Remettre le compteur à zéro ? L’historique des passages sera aussi effacé.")) {
+          return;
+        }
+        events = [];
+        save();
+        render();
+        buzz();
+      });
+
+      exportBtn.addEventListener("click", function () {
+        var lines = ["numéro,date-heure"];
+        for (var i = 0; i < events.length; i++) {
+          lines.push((i + 1) + "," + events[i]);
+        }
+        var blob = new Blob(["\uFEFF" + lines.join("\r\n")], {
+          type: "text/csv;charset=utf-8"
+        });
+        var url = URL.createObjectURL(blob);
+        var link = document.createElement("a");
+        link.href = url;
+        link.download = "compteur-voitures.csv";
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(function () {
+          URL.revokeObjectURL(url);
+        }, 1000);
+      });
+
+      render();
+    })();
+  </script>
+</body>
+</html>
