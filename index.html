@@ -92,16 +92,61 @@
     }
 
     #count {
+      display: inline-block;
       font-weight: 800;
       line-height: 0.85;
       letter-spacing: -0.045em;
       font-variant-numeric: tabular-nums;
       font-size: min(58vw, 42vh);
+      transform-origin: center center;
     }
 
     #count.d3 { font-size: min(40vw, 34vh); }
     #count.d4 { font-size: min(28vw, 26vh); }
     #count.d5 { font-size: min(20vw, 20vh); }
+
+    #count.boom {
+      animation: boom-num 0.5s ease-out;
+    }
+
+    #fx {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 30;
+    }
+
+    #plus.flash {
+      background: #fff7c2;
+    }
+
+    @keyframes boom-num {
+      0% { transform: scale(1); }
+      35% { transform: scale(1.28); }
+      100% { transform: scale(1); }
+    }
+
+    @keyframes screen-shake {
+      0%, 100% { transform: translate3d(0, 0, 0); }
+      15% { transform: translate3d(-4px, 2px, 0); }
+      30% { transform: translate3d(5px, -3px, 0); }
+      45% { transform: translate3d(-3px, -2px, 0); }
+      60% { transform: translate3d(3px, 2px, 0); }
+      75% { transform: translate3d(-2px, 1px, 0); }
+    }
+
+    body.shake {
+      animation: screen-shake 0.42s linear;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      #count.boom,
+      body.shake {
+        animation: none;
+      }
+    }
 
     .plus-label {
       font-size: 1.65rem;
@@ -175,16 +220,26 @@
     <button id="reset" type="button">Remise à zéro</button>
     <button id="export" type="button">Export CSV</button>
   </div>
+  <canvas id="fx" aria-hidden="true"></canvas>
   <script>
     (function () {
       var STORAGE_KEY = "compteur-voitures-v1";
+      var MILESTONE_KEY = "compteur-voitures-paliers-v1";
+      var CONFETTI_SRC = "https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js";
+      var CONFETTI_SRI = "sha384-sPwMflxqfAN+Q5mvlkLmHiX3PORGbZSXHiSGPTXT9VHCD/AB+b+r+vJWsqprv+7k";
+      var FX_COLORS = ["#ffe14a", "#ffffff", "#ff4d4d", "#3d8bfd", "#37d67a", "#ff9f1c", "#c77dff"];
       var plus = document.getElementById("plus");
       var countEl = document.getElementById("count");
       var minus = document.getElementById("minus");
       var resetBtn = document.getElementById("reset");
       var exportBtn = document.getElementById("export");
+      var fxCanvas = document.getElementById("fx");
       var events = load();
+      var celebrated = loadCelebrated();
       var lastPointerAt = 0;
+      var shooter = null;
+      var pendingVisual = null;
+      var fxGeneration = 0;
 
       function load() {
         try {
@@ -205,6 +260,28 @@
           localStorage.setItem(STORAGE_KEY, JSON.stringify(events));
         } catch (err) {
           /* Le comptage continue même si le stockage est plein ou bloqué. */
+        }
+      }
+
+      function loadCelebrated() {
+        try {
+          var raw = localStorage.getItem(MILESTONE_KEY);
+          if (!raw) return [];
+          var data = JSON.parse(raw);
+          if (!Array.isArray(data)) return [];
+          return data.filter(function (value) {
+            return typeof value === "number" && value >= 10 && value % 10 === 0;
+          });
+        } catch (err) {
+          return [];
+        }
+      }
+
+      function saveCelebrated() {
+        try {
+          localStorage.setItem(MILESTONE_KEY, JSON.stringify(celebrated));
+        } catch (err) {
+          /* Le palier est déjà en mémoire pour cette visite. */
         }
       }
 
@@ -241,9 +318,176 @@
         var total = events.length;
         var digits = String(total).length;
         countEl.textContent = String(total);
-        countEl.className = digits >= 5 ? "d5" : digits === 4 ? "d4" : digits === 3 ? "d3" : "";
+        countEl.classList.remove("d3", "d4", "d5");
+        if (digits >= 5) countEl.classList.add("d5");
+        else if (digits === 4) countEl.classList.add("d4");
+        else if (digits === 3) countEl.classList.add("d3");
         minus.disabled = total === 0;
         plus.setAttribute("aria-label", "Ajouter une voiture, total " + total);
+      }
+
+      function reducedMotion() {
+        return !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+      }
+
+      function burst(options) {
+        if (typeof shooter !== "function") return;
+        var opts = {
+          colors: FX_COLORS,
+          disableForReducedMotion: false,
+          ticks: reducedMotion() ? 45 : 150
+        };
+        var key;
+        for (key in options) opts[key] = options[key];
+        shooter(opts);
+      }
+
+      function pulseClass(el, className) {
+        el.classList.remove(className);
+        void el.offsetWidth;
+        el.classList.add(className);
+      }
+
+      function playTen() {
+        var lite = reducedMotion();
+        burst({
+          particleCount: lite ? 18 : 90,
+          spread: lite ? 48 : 78,
+          startVelocity: lite ? 16 : 38,
+          origin: { y: 0.7 },
+          shapes: ["star", "circle"],
+          scalar: lite ? 0.75 : 1.05,
+          gravity: 1.05
+        });
+        if (lite) return;
+        var generation = fxGeneration;
+        setTimeout(function () {
+          if (generation !== fxGeneration) return;
+          burst({
+            particleCount: 36,
+            spread: 110,
+            startVelocity: 26,
+            origin: { y: 0.6 },
+            shapes: ["star"],
+            scalar: 1.25,
+            ticks: 110
+          });
+        }, 130);
+      }
+
+      function playHundred() {
+        var lite = reducedMotion();
+        if (lite) {
+          plus.classList.add("flash");
+          setTimeout(function () { plus.classList.remove("flash"); }, 320);
+          burst({
+            particleCount: 28,
+            spread: 70,
+            startVelocity: 18,
+            origin: { y: 0.55 },
+            shapes: ["circle"],
+            scalar: 0.8,
+            ticks: 40
+          });
+          return;
+        }
+        pulseClass(document.body, "shake");
+        pulseClass(countEl, "boom");
+        burst({
+          particleCount: 170,
+          spread: 360,
+          startVelocity: 52,
+          origin: { x: 0.5, y: 0.45 },
+          shapes: ["star", "circle"],
+          scalar: 1.2,
+          gravity: 0.85,
+          ticks: 180
+        });
+        burst({
+          particleCount: 70,
+          angle: 60,
+          spread: 55,
+          startVelocity: 55,
+          origin: { x: 0, y: 0.7 },
+          shapes: ["square", "circle"]
+        });
+        burst({
+          particleCount: 70,
+          angle: 120,
+          spread: 55,
+          startVelocity: 55,
+          origin: { x: 1, y: 0.7 },
+          shapes: ["square", "circle"]
+        });
+        var generation = fxGeneration;
+        setTimeout(function () {
+          if (generation !== fxGeneration) return;
+          burst({
+            particleCount: 80,
+            spread: 160,
+            startVelocity: 36,
+            origin: { y: 0.28 },
+            shapes: ["star"],
+            scalar: 1.35,
+            ticks: 160
+          });
+        }, 160);
+      }
+
+      function showMilestone(total) {
+        if (typeof shooter !== "function") {
+          pendingVisual = total;
+          return;
+        }
+        pendingVisual = null;
+        if (total % 100 === 0) playHundred();
+        else playTen();
+      }
+
+      function maybeCelebrate(total) {
+        if (total < 10 || total % 10 !== 0) return;
+        if (celebrated.indexOf(total) !== -1) return;
+        celebrated.push(total);
+        saveCelebrated();
+        try {
+          showMilestone(total);
+        } catch (err) {
+          /* L'animation ne doit jamais empêcher le comptage. */
+        }
+      }
+
+      function initShooter() {
+        if (typeof window.confetti !== "function" || !fxCanvas) return;
+        try {
+          shooter = window.confetti.create(fxCanvas, { resize: true, useWorker: true });
+        } catch (err) {
+          try {
+            shooter = window.confetti.create(fxCanvas, { resize: true, useWorker: false });
+          } catch (err2) {
+            shooter = null;
+          }
+        }
+        fxCanvas.style.pointerEvents = "none";
+        if (pendingVisual == null || events.length < pendingVisual) return;
+        var due = pendingVisual;
+        pendingVisual = null;
+        try {
+          if (due % 100 === 0) playHundred();
+          else playTen();
+        } catch (err) {
+          /* Déjà compté. */
+        }
+      }
+
+      function loadConfetti() {
+        var script = document.createElement("script");
+        script.src = CONFETTI_SRC;
+        script.async = true;
+        script.crossOrigin = "anonymous";
+        script.integrity = CONFETTI_SRI;
+        script.onload = initShooter;
+        script.onerror = function () {};
+        document.head.appendChild(script);
       }
 
       function addOne() {
@@ -251,6 +495,7 @@
         save();
         render();
         buzz();
+        maybeCelebrate(events.length);
       }
 
       function removeOne() {
@@ -281,11 +526,21 @@
       minus.addEventListener("click", removeOne);
 
       resetBtn.addEventListener("click", function () {
-        if (!window.confirm("Remettre le compteur à zéro ? L’historique des passages sera aussi effacé.")) {
+        if (!window.confirm("Remettre le compteur à zéro ? L’historique des passages et les paliers déjà fêtés seront effacés.")) {
           return;
         }
+        fxGeneration += 1;
+        pendingVisual = null;
         events = [];
+        celebrated = [];
         save();
+        saveCelebrated();
+        document.body.classList.remove("shake");
+        countEl.classList.remove("boom");
+        plus.classList.remove("flash");
+        if (shooter && typeof shooter.reset === "function") {
+          try { shooter.reset(); } catch (err) { /* Le canvas reste inerte. */ }
+        }
         render();
         buzz();
       });
@@ -311,6 +566,7 @@
       });
 
       render();
+      loadConfetti();
     })();
   </script>
 </body>
